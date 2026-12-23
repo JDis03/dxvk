@@ -1179,6 +1179,7 @@ namespace dxvk {
     if (!this->findInstance(state)) {
       // Compile without holding the pipeline lock so that the render
       // thread can still create other variants of the same pipeline.
+      // The handle is owned by the look-up table for fast pipelines.
       VkPipeline pipeline = this->getOptimizedPipeline(state);
 
       std::unique_lock lock(m_mutex);

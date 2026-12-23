@@ -70,11 +70,13 @@ namespace dxvk {
     // If any workers are idle in a suitable set, notify the corresponding
     // condition variable. If all workers are busy anyway, we know that the
     // job is going to be picked up at some point anyway.
+    //
+    // Workers count as idle until they actually wake up, so stopping at the
+    // first set would notify the same worker repeatedly if jobs are queued
+    // in quick succession, and leave workers in the remaining sets asleep.
     for (uint32_t i = index; i < m_buckets.size(); i++) {
-      if (m_buckets[i].idleWorkers) {
+      if (m_buckets[i].idleWorkers)
         m_buckets[i].cond.notify_one();
-        break;
-      }
     }
   }
 
