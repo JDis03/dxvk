@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mutex>
+#include <unordered_set>
 
 #include "dxvk_bind_mask.h"
 #include "dxvk_constant_state.h"
@@ -586,7 +587,8 @@ namespace dxvk {
      * Retrieves a pipeline handle for the given pipeline
      * state. If necessary, a new pipeline will be created.
      * \param [in] state Pipeline state vector
-     * \param [in] async Whether to compile asynchronously if missing
+     * \param [in] async Whether the draw may be skipped while a
+     *    pipeline that cannot be fast-linked compiles on a worker
      * \returns Pipeline handle and handle type
      */
     DxvkGraphicsPipelineHandle getPipelineHandle(
@@ -655,10 +657,6 @@ namespace dxvk {
 
     alignas(CACHE_LINE_SIZE)
     dxvk::mutex                                   m_mutex;
-    alignas(CACHE_LINE_SIZE)
-    dxvk::mutex                                   m_asyncMutex;
-
-    std::atomic<bool>                             m_async = { false };
     DxvkPipelineVariantTable<
       DxvkGraphicsPipelineStateInfo,
       DxvkGraphicsPipelineInstance>               m_pipelines;
@@ -674,6 +672,18 @@ namespace dxvk {
       DxvkGraphicsPipelineFastInstanceKey,
       DxvkGraphicsPipelineFastInstanceObject,
       DxvkHash, DxvkEq> m_fastPipelines;
+
+    alignas(CACHE_LINE_SIZE)
+    dxvk::mutex                                   m_asyncMutex;
+    std::unordered_set<
+      DxvkGraphicsPipelineStateInfo,
+      DxvkHash, DxvkEq>                           m_asyncPending;
+
+    DxvkGraphicsPipelineHandle getPipelineHandleAsync(
+      const DxvkGraphicsPipelineStateInfo& state);
+
+    bool compilePipelineAsync(
+      const DxvkGraphicsPipelineStateInfo& state);
 
     DxvkGraphicsPipelineInstance* createInstance(
       const DxvkGraphicsPipelineStateInfo& state,

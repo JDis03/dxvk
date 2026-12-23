@@ -1116,25 +1116,20 @@ namespace dxvk {
       if (!this->validatePipelineState(state, true))
         return DxvkGraphicsPipelineHandle();
 
-      const bool useAsync = async && m_device->config().enableAsync && env::getEnvVar("DXVK_ASYNC") != "0";
+      bool canCreateBasePipeline = this->canCreateBasePipeline(state);
+
+      // Fast-linking does not stall in a meaningful way, so only skip
+      // draws if we would have to compile a full pipeline right here.
+      if (async && !canCreateBasePipeline && m_device->config().enableAsync)
+        return this->getPipelineHandleAsync(state);
 
       // Prevent other threads from adding new instances and check again
-      std::unique_lock<dxvk::mutex> lock(useAsync ? m_asyncMutex : m_mutex);
+      std::unique_lock<dxvk::mutex> lock(m_mutex);
       instance = this->findInstance(state);
 
       if (!instance) {
-        if (useAsync) {
-          m_async = true;
-          lock.unlock();
-
-          m_workers->compileGraphicsPipeline(this, state, DxvkPipelinePriority::High);
-
-          return DxvkGraphicsPipelineHandle();
-        }
-
         // Keep pipeline object locked, at worst we're going to stall
         // a state cache worker and the current thread needs priority.
-        bool canCreateBasePipeline = this->canCreateBasePipeline(state);
         instance = this->createInstance(state, canCreateBasePipeline);
 
         // Unlock here since we may dispatch the pipeline to a worker,
@@ -1151,8 +1146,65 @@ namespace dxvk {
   }
 
 
+  DxvkGraphicsPipelineHandle DxvkGraphicsPipeline::getPipelineHandleAsync(
+    const DxvkGraphicsPipelineStateInfo& state) {
+    { std::unique_lock lock(m_asyncMutex);
+
+      // Workers add the instance before removing the pending state,
+      // so one of these checks is guaranteed to see a finished job.
+      DxvkGraphicsPipelineInstance* instance = this->findInstance(state);
+
+      if (instance)
+        return instance->getHandle();
+
+      // Only queue each pipeline once, no matter how many
+      // draws use it before the worker is done compiling it.
+      if (!m_asyncPending.insert(state).second)
+        return DxvkGraphicsPipelineHandle();
+    }
+
+    m_workers->compileGraphicsPipeline(this, state, DxvkPipelinePriority::High);
+    return DxvkGraphicsPipelineHandle();
+  }
+
+
+  bool DxvkGraphicsPipeline::compilePipelineAsync(
+    const DxvkGraphicsPipelineStateInfo& state) {
+    { std::unique_lock lock(m_asyncMutex);
+
+      if (m_asyncPending.find(state) == m_asyncPending.end())
+        return false;
+    }
+
+    if (!this->findInstance(state)) {
+      // Compile without holding the pipeline lock so that the render
+      // thread can still create other variants of the same pipeline.
+      VkPipeline pipeline = this->getOptimizedPipeline(state);
+
+      std::unique_lock lock(m_mutex);
+
+      if (!this->findInstance(state)) {
+        if (!pipeline)
+          this->logPipelineState(LogLevel::Error, state);
+
+        m_stats->numGraphicsPipelines += 1;
+        m_pipelines.add(state, VkPipeline(VK_NULL_HANDLE), pipeline, computeAttachmentMask(state));
+      }
+    }
+
+    std::unique_lock lock(m_asyncMutex);
+    m_asyncPending.erase(state);
+    return true;
+  }
+
+
   void DxvkGraphicsPipeline::compilePipeline(
     const DxvkGraphicsPipelineStateInfo& state) {
+    // Draws are being skipped until this pipeline is available, so
+    // it must be compiled regardless of pipeline library support.
+    if (m_device->config().enableAsync && this->compilePipelineAsync(state))
+      return;
+
     if (m_device->config().enableGraphicsPipelineLibrary == Tristate::True)
       return;
 
@@ -1166,7 +1218,7 @@ namespace dxvk {
 
       // Do not compile if this pipeline can be fast linked. This essentially
       // disables the state cache for pipelines that do not benefit from it.
-      if (!m_async && this->canCreateBasePipeline(state))
+      if (this->canCreateBasePipeline(state))
         return;
 
       // Prevent other threads from adding new instances and check again
@@ -1472,8 +1524,6 @@ namespace dxvk {
 
       entry.first->second.pipeline = handle;
       entry.first->second.status.store(status);
-
-      m_async = false;
 
       return handle;
     } else {
