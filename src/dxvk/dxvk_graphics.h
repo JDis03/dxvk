@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mutex>
+#include <unordered_set>
 
 #include "dxvk_bind_mask.h"
 #include "dxvk_constant_state.h"
@@ -112,6 +113,7 @@ namespace dxvk {
     VkPipelineRenderingCreateInfo                   rtInfo = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
     VkPipelineColorBlendStateCreateInfo             cbInfo = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
     VkPipelineMultisampleStateCreateInfo            msInfo = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+    VkAttachmentSampleCountInfoNV                   rtSamples = { VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_NV };
 
     VkSampleMask                                    msSampleMask               = 0u;
     VkBool32                                        cbUseDynamicBlendConstants = VK_FALSE;
@@ -119,6 +121,7 @@ namespace dxvk {
 
     std::array<VkPipelineColorBlendAttachmentState, MaxNumRenderTargets> cbAttachments  = { };
     std::array<VkFormat,                            MaxNumRenderTargets> rtColorFormats = { };
+    std::array<VkSampleCountFlagBits,               MaxNumRenderTargets> rtSampleCounts = { };
 
     VkImageAspectFlags                              feedbackLoop = 0u;
 
@@ -220,7 +223,7 @@ namespace dxvk {
     DxvkGraphicsPipelineDynamicState(
       const DxvkDevice*                     device,
       const DxvkGraphicsPipelineStateInfo&  state,
-            DxvkGraphicsPipelineFlags       flags);
+      const DxvkGraphicsPipelineShaders&    shaders);
 
     VkPipelineDynamicStateCreateInfo  dyInfo    = { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
     std::array<VkDynamicState, 20>    dyStates  = { };
@@ -328,6 +331,27 @@ namespace dxvk {
           && validateShaderType(fs, VK_SHADER_STAGE_FRAGMENT_BIT);
     }
 
+    DxvkShader* getLastPreRaster() const {
+      if (gs)  return gs.ptr();
+      if (tes) return tes.ptr();
+      return vs.ptr();
+    }
+
+    bool hasRasterizerDiscard() const {
+      auto last = getLastPreRaster();
+
+      if (last) {
+        if (!last->metadata().flags.test(DxvkShaderFlag::ExportsPosition))
+          return true;
+
+        if (last->metadata().stage == VK_SHADER_STAGE_GEOMETRY_BIT
+         && last->metadata().rasterizedStream < 0)
+          return true;
+      }
+
+      return false;
+    }
+
     static bool validateShaderType(const Rc<DxvkShader>& shader, VkShaderStageFlagBits stage) {
       return shader == nullptr || shader->metadata().stage == stage;
     }
@@ -410,8 +434,8 @@ namespace dxvk {
 
     size_t hash() const {
       DxvkHashState hash;
-      hash.add(size_t(viLibrary));
-      hash.add(size_t(foLibrary));
+      hash.add(reinterpret_cast<uintptr_t>(viLibrary));
+      hash.add(reinterpret_cast<uintptr_t>(foLibrary));
       return hash;
     }
   };
@@ -430,10 +454,9 @@ namespace dxvk {
             DxvkDevice*                       device,
       const DxvkGraphicsPipelineShaders&      shaders,
       const DxvkGraphicsPipelineStateInfo&    state,
-            DxvkGraphicsPipelineFlags         flags,
             uint32_t                          specConstantMask)
     : shState(shaders, state),
-      dyState(device, state, flags),
+      dyState(device, state, shaders),
       viState(device, state, shaders),
       prState(device, state, shaders),
       fsState(device, state),
@@ -564,7 +587,8 @@ namespace dxvk {
      * Retrieves a pipeline handle for the given pipeline
      * state. If necessary, a new pipeline will be created.
      * \param [in] state Pipeline state vector
-     * \param [in] async Whether to compile asynchronously if missing
+     * \param [in] async Whether the draw may be skipped while a
+     *    pipeline that cannot be fast-linked compiles on a worker
      * \returns Pipeline handle and handle type
      */
     DxvkGraphicsPipelineHandle getPipelineHandle(
@@ -619,7 +643,7 @@ namespace dxvk {
     DxvkGraphicsPipelineShaders m_shaders;
     DxvkPipelineBindings        m_layout;
     DxvkGlobalPipelineBarrier   m_barrier;
-    DxvkGraphicsPipelineFlags   m_flags;
+    DxvkGraphicsPipelineFlags   m_flags = {};
 
     DxvkShaderPipelineLibrary*  m_vsLibrary;
     DxvkShaderPipelineLibrary*  m_fsLibrary;
@@ -633,10 +657,6 @@ namespace dxvk {
 
     alignas(CACHE_LINE_SIZE)
     dxvk::mutex                                   m_mutex;
-    alignas(CACHE_LINE_SIZE)
-    dxvk::mutex                                   m_asyncMutex;
-
-    std::atomic<bool>                             m_async = { false };
     DxvkPipelineVariantTable<
       DxvkGraphicsPipelineStateInfo,
       DxvkGraphicsPipelineInstance>               m_pipelines;
@@ -652,6 +672,18 @@ namespace dxvk {
       DxvkGraphicsPipelineFastInstanceKey,
       DxvkGraphicsPipelineFastInstanceObject,
       DxvkHash, DxvkEq> m_fastPipelines;
+
+    alignas(CACHE_LINE_SIZE)
+    dxvk::mutex                                   m_asyncMutex;
+    std::unordered_set<
+      DxvkGraphicsPipelineStateInfo,
+      DxvkHash, DxvkEq>                           m_asyncPending;
+
+    DxvkGraphicsPipelineHandle getPipelineHandleAsync(
+      const DxvkGraphicsPipelineStateInfo& state);
+
+    bool compilePipelineAsync(
+      const DxvkGraphicsPipelineStateInfo& state);
 
     DxvkGraphicsPipelineInstance* createInstance(
       const DxvkGraphicsPipelineStateInfo& state,
@@ -674,8 +706,6 @@ namespace dxvk {
 
     std::pair<VkResult, VkPipeline> createOptimizedPipeline(
       const DxvkGraphicsPipelineFastInstanceKey& key) const;
-
-    DxvkShader& getLastPreRasterStage();
 
     void destroyBasePipelines();
 

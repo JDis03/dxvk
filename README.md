@@ -6,7 +6,7 @@ A fork of [DXVK](https://github.com/doitsujin/dxvk) (Direct3D 8/9/10/11 → Vulk
 **tile-based GPUs, in particular Arm Mali / Immortalis**, and built as hybrid **COFF-ARM64X** DLLs
 for Wine / Proton on ARM64 (Android included).
 
-Based on upstream DXVK 3.1.1. Upstream documentation (wiki, configuration reference) still applies:
+Based on upstream DXVK 3.2.1. Upstream documentation (wiki, configuration reference) still applies:
 <https://github.com/doitsujin/dxvk/wiki>.
 
 > **Scope.** This repository only contains DXVK. How to run Steam, Battle.net or specific games on
@@ -24,7 +24,7 @@ Based on upstream DXVK 3.1.1. Upstream documentation (wiki, configuration refere
 | 3 | **Tiler mode** | `dxvk_adapter.cpp`, `dxvk_device.cpp` | `isTiler()` is true for Mali, Adreno (Turnip / Qualcomm), Apple, PanVK, V3D, PowerVR and similar. It turns on `preferRenderPassOps`, `preferCachedMemory` and `preferTransferClears`. Override with `dxvk.tilerMode`. |
 | 4 | **Resolve store-op demotion** | `dxvk_context.cpp` | On tilers, a multisampled attachment that is resolved inside the render pass gets `storeOp = DONT_CARE`, so the raw MSAA tile data is not written back to RAM. |
 | 5 | **Transfer clears on tilers** | `dxvk_context.cpp` | Under `preferTransferClears`, whole-subresource clears of plain storage-only color images use `vkCmdClearColorImage` instead of a compute shader dispatch. |
-| 6 | **Asynchronous pipeline compilation** | `dxvk_graphics.cpp`, `dxvk_context.cpp` | A draw whose pipeline is not compiled yet is queued to the compiler workers and skipped instead of stalling the render thread. Only used for render targets already drawn to in previous frames. `dxvk.enableAsync` (default `true`); disable with `DXVK_ASYNC=0`. |
+| 6 | **Asynchronous pipeline compilation** | `dxvk_graphics.cpp`, `dxvk_context.cpp` | A draw whose pipeline is not compiled yet and cannot be fast-linked is queued once to the compiler workers and skipped instead of stalling the render thread. Only used for render targets already drawn to in previous frames. `dxvk.enableAsync` (default `true`); disable with `DXVK_ASYNC=0`. |
 | 7 | **Frame-latency fix** | `d3d11_swapchain.cpp`, `d3d9_swapchain.cpp` | Upstream clamps the latency to `BufferCount`. Games using `DXGI_SWAP_EFFECT_DISCARD` report `BufferCount = 1`, which forced a latency of 1 and serialised CPU and GPU. The configured `maxFrameLatency` cap is now respected. |
 | 8 | **Memory-heap query cache** | `dxvk_adapter.cpp` | `getMemoryHeapInfo` caches `vkGetPhysicalDeviceMemoryProperties2` for 250 ms. Games that poll VRAM every frame no longer cost a driver call each time. |
 | 9 | **Driver quirks** | `dxvk_device_info.cpp` | `VK_EXT_multi_draw` is disabled on the Arm proprietary driver (as upstream already does for Qualcomm). |

@@ -70,11 +70,13 @@ namespace dxvk {
     // If any workers are idle in a suitable set, notify the corresponding
     // condition variable. If all workers are busy anyway, we know that the
     // job is going to be picked up at some point anyway.
+    //
+    // Workers count as idle until they actually wake up, so stopping at the
+    // first set would notify the same worker repeatedly if jobs are queued
+    // in quick succession, and leave workers in the remaining sets asleep.
     for (uint32_t i = index; i < m_buckets.size(); i++) {
-      if (m_buckets[i].idleWorkers) {
+      if (m_buckets[i].idleWorkers)
         m_buckets[i].cond.notify_one();
-        break;
-      }
     }
   }
 
@@ -182,8 +184,6 @@ namespace dxvk {
 
     if (!m_device->canUseDescriptorHeap())
       m_specLayout = createSpecDataSetLayout();
-
-    createNullFsPipelineLibrary()->compilePipeline();
   }
   
   
@@ -233,9 +233,9 @@ namespace dxvk {
     DxvkShaderPipelineLibraryKey vsKey;
     vsKey.addShader(shaders.vs);
 
-    if (shaders.tcs != nullptr) vsKey.addShader(shaders.tcs);
-    if (shaders.tes != nullptr) vsKey.addShader(shaders.tes);
-    if (shaders.gs  != nullptr) vsKey.addShader(shaders.gs);
+    if (shaders.tcs) vsKey.addShader(shaders.tcs);
+    if (shaders.tes) vsKey.addShader(shaders.tes);
+    if (shaders.gs) vsKey.addShader(shaders.gs);
 
     DxvkShaderPipelineLibrary* vsLibrary = findPipelineLibraryLocked(vsKey);
 
@@ -249,7 +249,7 @@ namespace dxvk {
 
     DxvkShaderPipelineLibraryKey fsKey;
 
-    if (shaders.fs != nullptr)
+    if (shaders.fs)
       fsKey.addShader(shaders.fs);
 
     DxvkShaderPipelineLibrary* fsLibrary = findPipelineLibraryLocked(fsKey);
@@ -377,18 +377,6 @@ namespace dxvk {
 
   DxvkShaderPipelineLibrary* DxvkPipelineManager::createPipelineLibraryLocked(
     const DxvkShaderPipelineLibraryKey& key) {
-    auto iter = m_shaderLibraries.emplace(
-      std::piecewise_construct,
-      std::tuple(key),
-      std::tuple(m_device, this, key));
-    return &iter.first->second;
-  }
-
-
-  DxvkShaderPipelineLibrary* DxvkPipelineManager::createNullFsPipelineLibrary() {
-    std::lock_guard<dxvk::mutex> lock(m_pipelineMutex);
-    DxvkShaderPipelineLibraryKey key;
-
     auto iter = m_shaderLibraries.emplace(
       std::piecewise_construct,
       std::tuple(key),
