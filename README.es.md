@@ -6,7 +6,7 @@ Fork de [DXVK](https://github.com/doitsujin/dxvk) (Direct3D 8/9/10/11 → Vulkan
 **GPU de renderizado por tiles, en especial Arm Mali / Immortalis**, y compilado como DLL híbridas
 **COFF-ARM64X** para Wine / Proton en ARM64 (Android incluido).
 
-Basado en DXVK 3.1.1 de upstream. La documentación de upstream (wiki, referencia de configuración)
+Basado en DXVK 3.2.1 de upstream. La documentación de upstream (wiki, referencia de configuración)
 sigue valiendo: <https://github.com/doitsujin/dxvk/wiki>.
 
 > **Alcance.** Este repositorio solo contiene DXVK. Cómo ejecutar Steam, Battle.net o juegos

@@ -15,7 +15,7 @@ git remote add upstream https://github.com/doitsujin/dxvk.git
 git fetch upstream --tags
 ```
 
-- `master`: Fork branch based on upstream DXVK `v3.1.1` with Mali/tiler patches and ARM64X support.
+- `master`: Fork branch based on upstream DXVK `v3.2.1` with Mali/tiler patches and ARM64X support.
 - `upstream`: `doitsujin/dxvk` (keep this fork easy to rebase/merge and easy to cherry-pick from).
 
 ## Guidelines for pull requests

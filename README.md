@@ -6,7 +6,7 @@ A fork of [DXVK](https://github.com/doitsujin/dxvk) (Direct3D 8/9/10/11 → Vulk
 **tile-based GPUs, in particular Arm Mali / Immortalis**, and built as hybrid **COFF-ARM64X** DLLs
 for Wine / Proton on ARM64 (Android included).
 
-Based on upstream DXVK 3.1.1. Upstream documentation (wiki, configuration reference) still applies:
+Based on upstream DXVK 3.2.1. Upstream documentation (wiki, configuration reference) still applies:
 <https://github.com/doitsujin/dxvk/wiki>.
 
 > **Scope.** This repository only contains DXVK. How to run Steam, Battle.net or specific games on
